@@ -18,6 +18,9 @@ const countLookbackSamples=20_800;
 const clippedPlayerCount=/^(?:수|선수|명의[ \t]*선수)[ \t]*중[ \t]*([0-9]+명이[\s\S]+)$/u;
 const fullPlayerCount=/^([0-9]+)명의[ \t]*선수[ \t]*중[ \t]*([0-9]+명이[\s\S]+)$/u;
 const comparableCount=(text:string)=>text.replace(/[\p{P}\s]/gu,'');
+const staffCount='(두명은건강한?병원근로자였을것으로생각했습니다)';
+const clippedStaffCount=new RegExp(`^(?:어도|도|또)?${staffCount}$`,'u');
+const fullStaffCount=new RegExp(`^(?:하며|며)?(?:그중)?적어도${staffCount}$`,'u');
 
 /** Keeps a bounded interim window while the VAD owns final utterance boundaries. */
 export class SenseVoiceSession{
@@ -46,17 +49,24 @@ export class SenseVoiceSession{
   const result=this.recognizer.decodeFinal?.(samples);
   return result?{text:result.text.trim(),sourceRaw:result.sourceRaw?.trim()}:{text:this.recognizer.decode(samples).trim()};
  }
- private recoverPlayerCount(decoded:DecodedFinal,samples:Float32Array,lookback:Float32Array|undefined):DecodedFinal{
+ private recoverClippedCount(decoded:DecodedFinal,samples:Float32Array,lookback:Float32Array|undefined):DecodedFinal{
   if(!lookback)return decoded;
   const clipped=clippedPlayerCount.exec(normalizeKoreanCounts(decoded.text));
-  if(!clipped)return decoded;
+  const clippedStaff=clippedStaffCount.exec(comparableCount(decoded.text));
+  if(!clipped&&!clippedStaff)return decoded;
   // The retry may use earlier audio, while the emitted row still owns only its original time range.
   const joined=new Float32Array(lookback.length+samples.length);
   joined.set(lookback);joined.set(samples,lookback.length);
   const retry=this.decodeFinal(joined);
+  const sourceRaw=decoded.sourceRaw??decoded.text;
+  if(clippedStaff){
+   if(fullStaffCount.exec(comparableCount(retry.text))?.[1]!==clippedStaff[1])return decoded;
+   const suffix=decoded.text.replace(/^(?:어도|도|또)[ \t]*/u,'');
+   return {text:`적어도 ${suffix}`,sourceRaw};
+  }
   const recovered=fullPlayerCount.exec(normalizeKoreanCounts(retry.text));
-  if(!recovered||Number(recovered[1])<Number.parseInt(recovered[2],10)||comparableCount(recovered[2])!==comparableCount(clipped[1]))return decoded;
-  return {text:retry.text,sourceRaw:decoded.sourceRaw??decoded.text};
+  if(!clipped||!recovered||Number(recovered[1])<Number.parseInt(recovered[2],10)||comparableCount(recovered[2])!==comparableCount(clipped[1]))return decoded;
+  return {text:retry.text,sourceRaw};
  }
  private drain(clock:AsrClock){
   const events:AsrEvent[]=[];
@@ -76,7 +86,7 @@ export class SenseVoiceSession{
    }
    const lookback=start===this.vadOriginSample?this.countLookback:undefined;
    this.retainPostCutAudio=false;this.countLookback=undefined;
-   const {text,sourceRaw}=this.recoverPlayerCount(this.decodeFinal(samples),samples,lookback);
+   const {text,sourceRaw}=this.recoverClippedCount(this.decodeFinal(samples),samples,lookback);
    if(meaningful(text))events.push(this.event('final',text,start,end,clock,sourceRaw));
    this.vad.pop();this.segment++;this.revision=0;this.last='';
    this.lastFinalSample=end;

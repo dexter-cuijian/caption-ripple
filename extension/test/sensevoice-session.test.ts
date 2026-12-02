@@ -97,6 +97,21 @@ test('recovers a clipped Korean participant count from the preceding audio',()=>
  session.close();
 });
 
+test('recovers a clipped Korean lower-bound qualifier only when it is heard in the overlap',()=>{
+ const vad=new FakeVad();
+ const session=new SenseVoiceSession(vad,{decode:samples=>{
+  if(samples.length===160000)return '몰 박사는 그렇게 생각하며 그 중.';
+  return samples[0]===.25?'하며 그중 적어도 두 명은 건강한 병원 근로자였을 것으로 생각했습니다.':'도 두 명은 건강한 병원 근로자였을 것으로 생각했습니다.';
+ },free(){}},'ko');
+ for(let n=1;n<=101;n++)session.accept(packet(n<=100?8192:1000),{capturedAt:n*100,mediaTime:n/10},false);
+ vad.queue.push({start:1600,samples:new Float32Array(1600)});
+ expect(session.accept(packet(),{capturedAt:10200,mediaTime:10.2},false)).toMatchObject([{
+  start:10,end:10.2,sourceRaw:'도 두 명은 건강한 병원 근로자였을 것으로 생각했습니다.',
+  sourceText:'적어도 두 명은 건강한 병원 근로자였을 것으로 생각했습니다.',
+ }]);
+ session.close();
+});
+
 test('leaves longer gaps after a forced cut to the voice detector',()=>{
  const vad=new FakeVad(),lengths:number[]=[];
  const session=new SenseVoiceSession(vad,{decode:samples=>{lengths.push(samples.length);return 'speech';},free(){}});
