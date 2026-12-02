@@ -14,9 +14,10 @@ const steadyDraftSamples=67_200;
 const finalSamples=160_000;
 const vadSamples=512;
 const maxPostCutGapSamples=12_800;
-const countLookbackSamples=20_800;
-const clippedPlayerCount=/^(?:수|선수|명의[ \t]*선수)[ \t]*중[ \t]*([0-9]+명이[\s\S]+)$/u;
-const fullPlayerCount=/^([0-9]+)명의[ \t]*선수[ \t]*중[ \t]*([0-9]+명이[\s\S]+)$/u;
+const countLookbackSamples=25_600;
+const qualifierLookbackSamples=20_800;
+const clippedPlayerCount=/^(?:수|선수|명의[ \t]*선수)[ \t]*중[ \t]*([0-9]+)[ \t]*명이[ \t]*([\s\S]+)$/u;
+const fullPlayerCount=/(?:^|[.!?。][ \t]+)([0-9]+)[ \t]*명의[ \t]*선수[ \t]*중[ \t]*([0-9]+)[ \t]*명(?:이|의)?[ \t]*([\s\S]+)$/u;
 const comparableCount=(text:string)=>text.replace(/[\p{P}\s]/gu,'');
 const staffCount='(두명은건강한?병원근로자였을것으로생각했습니다)';
 const clippedStaffCount=new RegExp(`^(?:어도|도|또)?${staffCount}$`,'u');
@@ -55,8 +56,9 @@ export class SenseVoiceSession{
   const clippedStaff=clippedStaffCount.exec(comparableCount(decoded.text));
   if(!clipped&&!clippedStaff)return decoded;
   // The retry may use earlier audio, while the emitted row still owns only its original time range.
-  const joined=new Float32Array(lookback.length+samples.length);
-  joined.set(lookback);joined.set(samples,lookback.length);
+  const prefix=clippedStaff?lookback.subarray(Math.max(0,lookback.length-qualifierLookbackSamples)):lookback;
+  const joined=new Float32Array(prefix.length+samples.length);
+  joined.set(prefix);joined.set(samples,prefix.length);
   const retry=this.decodeFinal(joined);
   const sourceRaw=decoded.sourceRaw??decoded.text;
   if(clippedStaff){
@@ -65,8 +67,9 @@ export class SenseVoiceSession{
    return {text:`적어도 ${suffix}`,sourceRaw};
   }
   const recovered=fullPlayerCount.exec(normalizeKoreanCounts(retry.text));
-  if(!clipped||!recovered||Number(recovered[1])<Number.parseInt(recovered[2],10)||comparableCount(recovered[2])!==comparableCount(clipped[1]))return decoded;
-  return {text:retry.text,sourceRaw};
+  const comparePlayerTail=(text:string)=>comparableCount(text).replace(/^그(?=경기)/u,'');
+  if(!clipped||!recovered||recovered[2]!==clipped[1]||Number(recovered[1])<Number(recovered[2])||comparePlayerTail(recovered[3])!==comparePlayerTail(clipped[2]))return decoded;
+  return {text:`${recovered[1]}명의 선수 중 ${clipped[1]}명이 ${clipped[2]}`,sourceRaw};
  }
  private drain(clock:AsrClock){
   const events:AsrEvent[]=[];
