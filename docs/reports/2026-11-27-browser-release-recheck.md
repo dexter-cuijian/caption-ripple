@@ -88,4 +88,8 @@ Candidate `8366414` normalizes a doubled syllable and removes stray spaces betwe
 
 A muted 101.799-second replay in the updated build saved and confirmed the display of all 13 final translations. The actual race audio was again recognized with a doubled syllable, and the Chinese history showed 13th place. The neighboring recording continued to show 24th place.
 
-The stable release remains pending live YouTube and Bilibili capture and the remaining translation-fidelity checks. GitHub continues to list `v0.1.0-preview.1`.
+## Release scope update · 2026-12-02
+
+A connectivity check received a connection reset for both platform pages before any HTTP response. YouTube and Bilibili live playback and tab capture are deferred while those sites are inaccessible. The November Chrome attempts remain the latest playback evidence for these sites.
+
+The pending release checks are translation fidelity, including the remaining names and counts, and a complete 30-minute muted Chrome run on the candidate that includes the placement fix. GitHub currently lists `v0.1.0-preview.1`.
