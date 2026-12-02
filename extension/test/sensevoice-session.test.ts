@@ -81,6 +81,22 @@ test('keeps captured audio before the first VAD segment after a forced cut',()=>
  session.close();
 });
 
+test('recovers a clipped Korean participant count from the preceding audio',()=>{
+ const vad=new FakeVad(),calls:Float32Array[]=[];
+ const session=new SenseVoiceSession(vad,{decode:samples=>{
+  calls.push(samples.slice());
+  if(samples.length===160000)return '결승선을 통과하지 못했습니다.';
+  return samples[0]===.25?'백16명의 선수 중 36명이 그 경기에서 같은 결과를 얻었습니다.':'수 중 3십6명이 그 경기에서 같은 결과를 얻었습니다.';
+ },free(){}},'ko');
+ for(let n=1;n<=100;n++)session.accept(packet(8192),{capturedAt:n*100,mediaTime:n/10},false);
+ session.accept(packet(),{capturedAt:10100,mediaTime:10.1},false);
+ vad.queue.push({start:1600,samples:new Float32Array(1600)});
+ const replay=session.accept(packet(),{capturedAt:10200,mediaTime:10.2},false);
+ expect(replay).toMatchObject([{phase:'final',start:10,end:10.2,sourceRaw:'수 중 3십6명이 그 경기에서 같은 결과를 얻었습니다.',sourceText:'백16명의 선수 중 36명이 그 경기에서 같은 결과를 얻었습니다.'}]);
+ expect(calls[2]).toHaveLength(24000);
+ session.close();
+});
+
 test('leaves longer gaps after a forced cut to the voice detector',()=>{
  const vad=new FakeVad(),lengths:number[]=[];
  const session=new SenseVoiceSession(vad,{decode:samples=>{lengths.push(samples.length);return 'speech';},free(){}});

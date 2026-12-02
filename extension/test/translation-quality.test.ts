@@ -38,6 +38,14 @@ test('canonicalizes mixed Korean counts before Chinese translation',async()=>{
  await expect(translateChecked(raw,'ko','en',translate)).resolves.toBe(raw);
 });
 
+test('keeps the counted people separate from the speaker of a Korean reported estimate',async()=>{
+ const translate=async(input:string)=>input;
+ await expect(translateChecked('적어도 두 명은 건강한 병원 근로자였을 것으로 생각했습니다.','ko','zh',translate))
+  .resolves.toBe('적어도 2명이 건강한 병원 근로자였을 것으로 추정됩니다.');
+ await expect(translateChecked('적어도 두 명은 병원에서 일한다고 생각했습니다.','ko','zh',translate))
+  .resolves.toBe('적어도 두 명은 병원에서 일한다고 생각했습니다.');
+});
+
 test('preserves a Korean sports placement when recognition repeats its last syllable',async()=>{
  const source='가이드 안나 오가진 스카가 슈퍼 대회전에서 십 삼 위로로 경기를 마쳤다.';
  const translate=vi.fn(async(input:string)=>input.includes('십삼위로')?'获得第 13 名。':'完成了第十三场比赛。');

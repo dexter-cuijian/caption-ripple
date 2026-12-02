@@ -77,3 +77,13 @@ test('a scoped Korean place alias preserves its attached particle and whole-word
  expect(correctRecognizedNames({sourceText:heard,sourceLanguage:'ko'},[entry],'https://example.test/other').sourceText).toBe(heard);
  expect(correctRecognizedNames({sourceText:'가짜발라파고스 발라파고스팀',sourceLanguage:'ko'},[entry],url).sourceText).toBe('가짜발라파고스 발라파고스팀');
 });
+
+test('normalizes only configured Korean names when recognizer spaces drift',()=>{
+ const url='https://example.test/race';
+ const entry={id:'guide',source:'안나 오가진스카',target:'Anna Ogarzynska',sourceLang:'ko',targetLang:'zh',scope:'video' as const,videoUrl:url};
+ const heard='가이드 안나 오가진 스카가 경기를 마쳤다.';
+ expect(correctRecognizedNames({sourceText:heard,sourceLanguage:'ko'},[entry],url)).toMatchObject({
+  sourceText:'가이드 안나 오가진스카가 경기를 마쳤다.',sourceRaw:heard
+ });
+ expect(correctRecognizedNames({sourceText:heard,sourceLanguage:'ko'},[entry],url+'/other').sourceText).toBe(heard);
+});

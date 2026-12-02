@@ -1,6 +1,7 @@
 import type {AsrClock,AsrEvent} from './browser-asr';
 import {normalizeChineseNumerals} from './chinese-numerals';
 import type {DecodedFinal} from './sensevoice-punctuation';
+import {normalizeKoreanCounts} from './translation-quality';
 
 export interface VoiceSegment{start:number;samples:Float32Array}
 export interface VoiceDetector{acceptWaveform(samples:Float32Array):void;isEmpty():boolean;front():VoiceSegment;pop():void;reset():void;flush():void;free():void}
@@ -13,11 +14,16 @@ const steadyDraftSamples=67_200;
 const finalSamples=160_000;
 const vadSamples=512;
 const maxPostCutGapSamples=12_800;
+const countLookbackSamples=20_800;
+const clippedPlayerCount=/^(?:수|선수|명의[ \t]*선수)[ \t]*중[ \t]*([0-9]+명이[\s\S]+)$/u;
+const fullPlayerCount=/^([0-9]+)명의[ \t]*선수[ \t]*중[ \t]*([0-9]+명이[\s\S]+)$/u;
+const comparableCount=(text:string)=>text.replace(/[\p{P}\s]/gu,'');
 
 /** Keeps a bounded interim window while the VAD owns final utterance boundaries. */
 export class SenseVoiceSession{
  private sample=0;private packetEndAt:number|null=null;private segment=0;private revision=0;private last='';private lastFinalSample=0;private vadOriginSample=0;
  private retainPostCutAudio=false;
+ private countLookback:Float32Array|undefined;
  private readonly vadWindow=new Float32Array(vadSamples);
  private vadOffset=0;
  private readonly window=new Float32Array(finalSamples);
@@ -40,6 +46,18 @@ export class SenseVoiceSession{
   const result=this.recognizer.decodeFinal?.(samples);
   return result?{text:result.text.trim(),sourceRaw:result.sourceRaw?.trim()}:{text:this.recognizer.decode(samples).trim()};
  }
+ private recoverPlayerCount(decoded:DecodedFinal,samples:Float32Array,lookback:Float32Array|undefined):DecodedFinal{
+  if(!lookback)return decoded;
+  const clipped=clippedPlayerCount.exec(normalizeKoreanCounts(decoded.text));
+  if(!clipped)return decoded;
+  // The retry may use earlier audio, while the emitted row still owns only its original time range.
+  const joined=new Float32Array(lookback.length+samples.length);
+  joined.set(lookback);joined.set(samples,lookback.length);
+  const retry=this.decodeFinal(joined);
+  const recovered=fullPlayerCount.exec(normalizeKoreanCounts(retry.text));
+  if(!recovered||Number(recovered[1])<Number.parseInt(recovered[2],10)||comparableCount(recovered[2])!==comparableCount(clipped[1]))return decoded;
+  return {text:retry.text,sourceRaw:decoded.sourceRaw??decoded.text};
+ }
  private drain(clock:AsrClock){
   const events:AsrEvent[]=[];
   while(!this.vad.isEmpty()){
@@ -56,8 +74,9 @@ export class SenseVoiceSession{
     samples.set(segment.samples,gap);
     start=this.vadOriginSample;
    }
-   this.retainPostCutAudio=false;
-   const {text,sourceRaw}=this.decodeFinal(samples);
+   const lookback=start===this.vadOriginSample?this.countLookback:undefined;
+   this.retainPostCutAudio=false;this.countLookback=undefined;
+   const {text,sourceRaw}=this.recoverPlayerCount(this.decodeFinal(samples),samples,lookback);
    if(meaningful(text))events.push(this.event('final',text,start,end,clock,sourceRaw));
    this.vad.pop();this.segment++;this.revision=0;this.last='';
    this.lastFinalSample=end;
@@ -90,6 +109,8 @@ export class SenseVoiceSession{
   if(this.sample-this.lastFinalSample>=finalSamples){
    const {text,sourceRaw}=this.decodeFinal(this.voicedWindow());
    this.retainPostCutAudio=meaningful(text);
+   const korean=this.sourceLanguage==='ko'||this.sourceLanguage==='auto'&&detectedLanguage(text)==='ko';
+   this.countLookback=this.retainPostCutAudio&&korean?this.window.slice(Math.max(0,this.windowSamples-countLookbackSamples),this.windowSamples):undefined;
    if(this.retainPostCutAudio)events.push({...this.event('final',text,this.sample-this.windowSamples,this.sample,clock,sourceRaw),splitReason:'max-duration'});
    this.vad.reset();this.vadOriginSample=this.sample;this.vadOffset=0;
    this.clearWindow();this.lastFinalSample=this.sample;this.segment++;this.revision=0;this.last='';
@@ -112,11 +133,11 @@ export class SenseVoiceSession{
    const {text,sourceRaw}=this.decodeFinal(this.voicedWindow());
    if(meaningful(text))events.push(this.event('final',text,this.sample-this.windowSamples,this.sample,clock,sourceRaw));
   }
-  this.clearWindow();return events;
+  this.countLookback=undefined;this.clearWindow();return events;
  }
  reset(sourceLanguage='auto'){
   this.vad.reset();this.sourceLanguage=sourceLanguage;this.sample=0;this.packetEndAt=null;this.segment++;
-  this.revision=0;this.last='';this.hasCaption=false;this.lastFinalSample=0;this.vadOriginSample=0;this.vadOffset=0;this.retainPostCutAudio=false;this.clearWindow();
+  this.revision=0;this.last='';this.hasCaption=false;this.lastFinalSample=0;this.vadOriginSample=0;this.vadOffset=0;this.retainPostCutAudio=false;this.countLookback=undefined;this.clearWindow();
  }
  close(){if(this.closed)return;this.closed=true;this.vad.free();this.recognizer.free();}
 }
